@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Extraction reads each entry through the plugins package's `ZipEntries` instead of `ZipArchive::extractTo()`, so the size limit applies to the bytes that come out; entries that are not the size the archive declares, use a compression method other than store or deflate, or have a password stop the scan, and nothing is left behind. Requires `filagora/filagora-plugins` 0.6.1 or later.
+
 ## [0.1.7] - 2026-11-18
 
 ### Changed
