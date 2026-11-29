@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Filagora\PluginsSecurity\Analysis;
 
+use Filagora\Plugins\Enums\ReleaseRefusal;
+use Filagora\Plugins\Exceptions\ReleaseRefused;
+use Filagora\Plugins\Release\ZipEntries;
 use RuntimeException;
+use Throwable;
 use ZipArchive;
 
 /**
  * Extracts a stored archive into a fresh private temporary directory. A stored archive is trusted
- * no more than a new upload, so the path and size limits are checked again before anything is written.
+ * no more than a new upload, so its paths and entry count are checked again, and each entry is read
+ * through `ZipEntries`, which holds what comes out to the size limit.
  */
 class ArchiveExtractor
 {
@@ -36,29 +41,28 @@ class ArchiveExtractor
                 throw new RuntimeException("The release archive has too many entries ({$zip->numFiles}).");
             }
 
-            $total = 0;
-
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
 
                 if ($name !== '' && $this->escapes($name)) {
                     throw new RuntimeException("The release archive contains an unsafe path: {$name}");
                 }
-
-                $stat = $zip->statIndex($i);
-                $total += is_array($stat) ? (int) $stat['size'] : 0;
-
-                if ($total > $maxBytes) {
-                    throw new RuntimeException('The release archive is too large once unpacked.');
-                }
             }
 
             $directory = $this->makeDirectory();
 
-            if ($zip->extractTo($directory) !== true) {
+            try {
+                $this->unpack($zip, new ZipEntries($zip, $maxBytes), $directory);
+            } catch (ReleaseRefused $refused) {
                 $this->remove($directory);
 
-                throw new RuntimeException('The release archive could not be extracted.');
+                throw new RuntimeException($refused->reason === ReleaseRefusal::TOO_LARGE
+                    ? 'The release archive is too large once unpacked.'
+                    : $refused->getMessage(), previous: $refused);
+            } catch (Throwable $failure) {
+                $this->remove($directory);
+
+                throw $failure;
             }
 
             return [
@@ -68,6 +72,62 @@ class ArchiveExtractor
         } finally {
             $zip->close();
         }
+    }
+
+    /**
+     * Write every entry under the directory. The paths have been checked to stay inside it.
+     *
+     * @throws ReleaseRefused
+     */
+    private function unpack(ZipArchive $zip, ZipEntries $entries, string $directory): void
+    {
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = (string) $zip->getNameIndex($i);
+
+            if ($name === '') {
+                continue;
+            }
+
+            $target = $directory.'/'.$name;
+
+            if (str_ends_with($name, '/')) {
+                $this->ensureDirectory($target);
+                $entries->read($i);
+
+                continue;
+            }
+
+            $this->ensureDirectory(dirname($target));
+
+            // A name the file system will not take raises a warning and returns false.
+            $file = @fopen($target, 'wb');
+
+            if ($file === false) {
+                throw $this->notExtracted();
+            }
+
+            try {
+                $entries->read($i, function (string $chunk) use ($file): void {
+                    if (@fwrite($file, $chunk) !== strlen($chunk)) {
+                        throw $this->notExtracted();
+                    }
+                });
+            } finally {
+                fclose($file);
+            }
+        }
+    }
+
+    private function ensureDirectory(string $directory): void
+    {
+        if (! is_dir($directory) && ! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
+            throw $this->notExtracted();
+        }
+    }
+
+    private function notExtracted(): RuntimeException
+    {
+        return new RuntimeException('The release archive could not be extracted.');
     }
 
     private function makeDirectory(): string
