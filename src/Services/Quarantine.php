@@ -129,9 +129,12 @@ class Quarantine
         ReleaseQuarantined::dispatch($release->refresh(), $scan, null, $scan->triggered_by->emailsAuthorTheQuarantine());
     }
 
+    /**
+     * Anything that is, or can become, public: an archived release may still be downloaded.
+     */
     private function canBeQuarantined(PluginRelease $release): bool
     {
-        return in_array($release->status, [PluginStatus::ACTIVE, PluginStatus::MODERATED], true);
+        return in_array($release->status, [PluginStatus::ACTIVE, PluginStatus::MODERATED, PluginStatus::ARCHIVED], true);
     }
 
     private function apply(PluginRelease $release, ?SecurityScan $scan, string $note, int|string|null $moderatorId): void

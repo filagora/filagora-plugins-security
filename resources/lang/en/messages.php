@@ -11,7 +11,7 @@ return [
         'not_permitted' => 'You are not allowed to do that.',
         'note_required' => 'Please give a reason.',
         'already_quarantined' => 'This release is already quarantined.',
-        'not_quarantinable' => 'Only a live or waiting release can be quarantined.',
+        'not_quarantinable' => 'Only a live, waiting or archived release can be quarantined.',
         'not_quarantined' => 'This release is not quarantined.',
         'unknown_finding' => 'That finding is not in this scan.',
     ],

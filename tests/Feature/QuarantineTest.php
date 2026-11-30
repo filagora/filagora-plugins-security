@@ -126,13 +126,28 @@ it('goes by the recorded severity when a scan has no findings listed', function 
     expect($release->refresh()->status)->toBe(PluginStatus::QUARANTINED);
 });
 
-it('only quarantines a live or waiting release', function (PluginStatus $status) {
-    $release = releaseWith(status: $status);
+it('leaves a rejected release as it is', function () {
+    $release = releaseWith(status: PluginStatus::REJECTED_FINAL);
 
     evaluate($release, finishedScan($release, ScanSeverity::CRITICAL, [finding(ScanSeverity::CRITICAL)]));
 
-    expect($release->refresh()->status)->toBe($status);
-})->with([PluginStatus::ARCHIVED, PluginStatus::REJECTED_FINAL]);
+    expect($release->refresh()->status)->toBe(PluginStatus::REJECTED_FINAL);
+});
+
+it('quarantines an archived release, which can still be downloaded, and puts it back in the archive when lifted', function () {
+    $release = releaseWith(status: PluginStatus::ARCHIVED);
+    $release->forceFill(['status_before_archive' => 'active', 'archived_at' => now()])->save();
+
+    evaluate($release, finishedScan($release, ScanSeverity::CRITICAL, [finding(ScanSeverity::CRITICAL)]));
+
+    expect($release->refresh()->status)->toBe(PluginStatus::QUARANTINED)->and($release->status_before_quarantine)->toBe('archived');
+
+    app(Quarantine::class)->clear($release, securityOfficer(), 'False positive');
+
+    expect($release->refresh()->status)->toBe(PluginStatus::ARCHIVED)
+        ->and($release->status_before_archive)->toBe('active')
+        ->and($release->archived_at)->not->toBeNull();
+});
 
 it('records why in a note on the plugin, and nothing else changes in the release', function () {
     $release = releaseWith();
@@ -361,14 +376,14 @@ describe('by hand', function () {
             ->toThrow(fn (SecurityRefused $e) => $e->reason === SecurityRefusal::NOTE_REQUIRED);
     });
 
-    it('will not quarantine twice, or an archived release, or clear what is not quarantined', function () {
+    it('will not quarantine twice, or a rejected release, or clear what is not quarantined', function () {
         $officer = securityOfficer();
         $release = releaseWith();
-        $archived = releaseWith(status: PluginStatus::ARCHIVED, slug: 'old');
+        $rejected = releaseWith(status: PluginStatus::REJECTED_FINAL, slug: 'old');
 
         expect(fn () => app(Quarantine::class)->clear($release, $officer, 'x'))
             ->toThrow(fn (SecurityRefused $e) => $e->reason === SecurityRefusal::NOT_QUARANTINED)
-            ->and(fn () => app(Quarantine::class)->quarantine($archived, $officer, 'x'))
+            ->and(fn () => app(Quarantine::class)->quarantine($rejected, $officer, 'x'))
             ->toThrow(fn (SecurityRefused $e) => $e->reason === SecurityRefusal::NOT_QUARANTINABLE);
 
         app(Quarantine::class)->quarantine($release, $officer, 'x');
