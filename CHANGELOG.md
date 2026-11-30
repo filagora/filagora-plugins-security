@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-11-30
+
 ### Added
 
 - `ScanIncomplete`, dispatched when the scan of a new upload does not finish, and a mail to the support address about it.
