@@ -154,12 +154,50 @@ it('reports nothing for ordinary code', function () {
 it('says so when there is nothing to review, without asking the model', function () {
     useReviewer($reviewer = FakeReviewer::answering('[]'));
 
-    $scan = review(releaseWith(['widget/readme.txt' => 'hello', 'widget/vendor/lib.php' => BACKDOOR, 'widget/app.min.js' => 'x', 'widget/bin.php' => "a\0b"]));
+    $scan = review(releaseWith(['widget/readme.txt' => 'hello', 'widget/logo.png' => "\x89PNG\0"]));
 
     expect($scan->findings)->toHaveCount(1)
         ->and($scan->findings[0]['rule_id'])->toBe('llm.coverage')
-        ->and($scan->findings[0]['title'])->toBe('No PHP, JS, SQL or JSON source files were found to review.')
+        ->and($scan->findings[0]['title'])->toBe('No source files were found to review.')
         ->and($reviewer->requests)->toBe([]);
+});
+
+it('reads every file that can run code', function (string $path, string $contents) {
+    useReviewer($reviewer = FakeReviewer::answering('[]'));
+
+    review(releaseWith([$path => $contents]));
+
+    expect($reviewer->requests[0][1]['content'])->toContain($path)->toContain('eval($_POST');
+})->with([
+    'a vendor file' => ['widget/vendor/lib.php', BACKDOOR],
+    'a minified script' => ['widget/app.min.js', 'eval($_POST["x"]);'],
+    'a file with a NUL byte' => ['widget/bin.php', "<?php /* \0 */ eval(\$_POST['x']);"],
+    'another PHP extension' => ['widget/page.phtml', BACKDOOR],
+    'a template' => ['widget/page.tpl', BACKDOOR],
+    'server settings' => ['widget/.htaccess', '# eval($_POST'],
+    'PHP under another name' => ['widget/readme.txt', BACKDOOR],
+]);
+
+it('reads its own code before what came from others', function () {
+    config(['filagora-plugins-security.analyzers.llm.max_files' => 1]);
+    useReviewer($reviewer = FakeReviewer::answering('[]'));
+
+    review(releaseWith(['widget/vendor/lib.php' => BACKDOOR, 'widget/own.php' => "<?php\necho 1;"]));
+
+    expect($reviewer->requests[0][1]['content'])->toContain('widget/own.php')->not->toContain('widget/vendor/lib.php');
+});
+
+it('names the files it read only in part or could not read', function () {
+    config(['filagora-plugins-security.analyzers.llm.max_file_bytes' => 1000]);
+    useReviewer(FakeReviewer::answering('[]'));
+
+    $scan = review(releaseWith(['widget/long.php' => "<?php\n// ".str_repeat('x', 2000).BACKDOOR, 'widget/tool.phar' => 'x']));
+    $titles = collect($scan->findings)->where('rule_id', 'llm.coverage')->pluck('title')->sort()->values()->all();
+
+    expect($titles)->toBe([
+        '1 file(s) of a kind that cannot be read were not reviewed: widget/tool.phar.',
+        '1 file(s) were read only in part, the first 1000 bytes: widget/long.php.',
+    ]);
 });
 
 it('sends the source as data between markers it chose, and tells the model who the plugins are for', function () {
@@ -212,7 +250,7 @@ it('stops at the configured number of batches and says what it left out', functi
     $scan = review(releaseWith($files));
 
     expect($reviewer->requests)->toHaveCount(2)
-        ->and(collect($scan->findings)->firstWhere('rule_id', 'llm.coverage')['title'])->toBe('3 file(s) were not reviewed because the review size limits were reached.');
+        ->and(collect($scan->findings)->firstWhere('rule_id', 'llm.coverage')['title'])->toBe('3 file(s) were not reviewed because the review size limits were reached: widget/f3.php, widget/f4.php, widget/f5.php.');
 });
 
 it('stops at the configured number of files', function () {
@@ -221,7 +259,7 @@ it('stops at the configured number of files', function () {
 
     $scan = review(releaseWith(['widget/a.php' => "<?php\necho 1;", 'widget/b.php' => "<?php\necho 2;"]));
 
-    expect(collect($scan->findings)->firstWhere('rule_id', 'llm.coverage')['title'])->toBe('1 file(s) were not reviewed because the review size limits were reached.');
+    expect(collect($scan->findings)->firstWhere('rule_id', 'llm.coverage')['title'])->toStartWith('1 file(s) were not reviewed because the review size limits were reached: widget/');
 });
 
 it('reads the files that look riskiest first when it cannot read them all', function () {

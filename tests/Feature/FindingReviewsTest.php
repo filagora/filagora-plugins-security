@@ -151,7 +151,7 @@ describe('archiving', function () {
 
     it('goes by a finished standard scan only', function (ScanKind $kind, ScanStatus $status) {
         expect(wouldArchive(oldReleaseWith(ScanSeverity::CRITICAL, [finding(ScanSeverity::CRITICAL)], $kind, $status)))->toBeTrue();
-    })->with([[ScanKind::LLM, ScanStatus::COMPLETED], [ScanKind::STANDARD, ScanStatus::FAILED]]);
+    })->with([[ScanKind::LLM, ScanStatus::COMPLETED], [ScanKind::STANDARD, ScanStatus::RUNNING]]);
 
     it('gives its reason', function () {
         $release = oldReleaseWith(ScanSeverity::HIGH, [finding(ScanSeverity::HIGH)]);

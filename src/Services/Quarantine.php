@@ -10,9 +10,11 @@ use Filagora\Plugins\Models\PluginRelease;
 use Filagora\Plugins\Support\Models;
 use Filagora\PluginsSecurity\Enums\ScanSeverity;
 use Filagora\PluginsSecurity\Enums\ScanStatus;
+use Filagora\PluginsSecurity\Enums\ScanTrigger;
 use Filagora\PluginsSecurity\Enums\SecurityRefusal;
 use Filagora\PluginsSecurity\Events\QuarantineCleared;
 use Filagora\PluginsSecurity\Events\ReleaseQuarantined;
+use Filagora\PluginsSecurity\Events\ScanIncomplete;
 use Filagora\PluginsSecurity\Events\SeriousFindingFlagged;
 use Filagora\PluginsSecurity\Exceptions\SecurityRefused;
 use Filagora\PluginsSecurity\Models\SecurityScan;
@@ -38,11 +40,13 @@ class Quarantine
     /**
      * Decide what a finished scan means for the release: quarantine on a finding at or above the
      * threshold, tell staff of anything serious in a new upload, and lift a quarantine that a clean
-     * re-scan no longer supports (when `auto_clear_when_clean` is on).
+     * re-scan no longer supports (when `auto_clear_when_clean` is on). A scan that failed counts
+     * for what it did find, never lifts anything, and holds a new upload that is already live (when
+     * `hold_unfinished_uploads` is on).
      */
     public function evaluateAfterScan(PluginRelease $release, SecurityScan $scan): void
     {
-        if ($scan->status !== ScanStatus::COMPLETED) {
+        if (! $scan->status->hasResult()) {
             return;
         }
 
@@ -66,12 +70,37 @@ class Quarantine
             SeriousFindingFlagged::dispatch($release, $scan);
         }
 
+        if ($scan->status === ScanStatus::FAILED) {
+            $this->dealWithUnfinished($release, $scan);
+
+            return;
+        }
+
         if ($severity === ScanSeverity::NONE
             && $release->isQuarantined()
             && config('filagora-plugins-security.scanner.auto_clear_when_clean')
         ) {
             $this->lift($release, null, __('filagora-plugins-security::messages.notes.auto_cleared', ['version' => $scan->scanner_version]));
         }
+    }
+
+    /**
+     * Only the scan of a new upload: a re-scan that fails says nothing new about a release that has
+     * been public all along.
+     */
+    private function dealWithUnfinished(PluginRelease $release, SecurityScan $scan): void
+    {
+        if ($scan->triggered_by !== ScanTrigger::UPLOAD) {
+            return;
+        }
+
+        if ($release->status === PluginStatus::ACTIVE && config('filagora-plugins-security.scanner.hold_unfinished_uploads', true)) {
+            $this->apply($release, $scan, __('filagora-plugins-security::messages.notes.held_unfinished', ['scan' => $scan->getKey()]), null);
+
+            ReleaseQuarantined::dispatch($release->refresh(), $scan, null, false);
+        }
+
+        ScanIncomplete::dispatch($release->refresh(), $scan);
     }
 
     /**

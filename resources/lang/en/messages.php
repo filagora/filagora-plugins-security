@@ -19,6 +19,7 @@ return [
     'notes' => [
         'release' => 'Release :version',
         'auto_quarantined' => 'Quarantined automatically by security scan #:scan: :severity finding.',
+        'held_unfinished' => 'Held automatically: security scan #:scan of the upload did not finish.',
         'auto_cleared' => 'Cleared automatically: a re-scan by scanner v:version found no issues.',
         'quarantined_by' => 'Quarantined by :name: :note',
         'cleared_by' => 'Quarantine cleared by :name: :note',

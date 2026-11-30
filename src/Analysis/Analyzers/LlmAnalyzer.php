@@ -26,12 +26,22 @@ use Throwable;
 class LlmAnalyzer implements ReleaseAnalyzer
 {
     /** Bump when the prompt, file selection or severity mapping changes. */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /** Highest severity an AI finding can carry. */
     private const SEVERITY_CAP = ScanSeverity::HIGH;
 
-    private const EXTENSIONS = ['php', 'inc', 'js', 'sql', 'json'];
+    /** Sent as well as every extension the static checks read as PHP. */
+    private const OTHER_EXTENSIONS = ['js', 'sql', 'json', 'tpl'];
+
+    /** Server settings that can make other files run. */
+    private const SETTINGS_FILES = ['.htaccess', '.user.ini'];
+
+    /** Packed code that cannot be sent as source. */
+    private const UNREADABLE_EXTENSIONS = ['phar'];
+
+    /** How many files a coverage finding names. */
+    private const NAMED_FILES = 20;
 
     private const ALLOWED_RULES = [
         'llm.backdoor',
@@ -93,11 +103,31 @@ class LlmAnalyzer implements ReleaseAnalyzer
     {
         $maxBatches = max(1, (int) config('filagora-plugins-security.analyzers.llm.max_batches', 6));
 
-        ['batches' => $batches, 'omitted' => $omitted, 'injections' => $injections] = $this->buildBatches($context, $maxBatches);
+        ['batches' => $batches, 'omitted' => $omitted, 'partial' => $partial, 'unreadable' => $unreadable, 'injections' => $injections] = $this->buildBatches($context, $maxBatches);
+
+        $coverage = [];
+
+        if ($partial !== []) {
+            $coverage[] = $this->coverageFinding(sprintf(
+                '%d file(s) were read only in part, the first %d bytes: %s.',
+                count($partial),
+                $this->maxFileBytes(),
+                $this->fileNames($partial),
+            ));
+        }
+
+        if ($unreadable !== []) {
+            $coverage[] = $this->coverageFinding(sprintf(
+                '%d file(s) of a kind that cannot be read were not reviewed: %s.',
+                count($unreadable),
+                $this->fileNames($unreadable),
+            ));
+        }
 
         if ($batches === []) {
             return AnalyzerResult::completed([
-                $this->coverageFinding('No PHP, JS, SQL or JSON source files were found to review.'),
+                $this->coverageFinding('No source files were found to review.'),
+                ...$coverage,
             ]);
         }
 
@@ -136,44 +166,67 @@ class LlmAnalyzer implements ReleaseAnalyzer
             ));
         }
 
-        if ($omitted > 0) {
+        if ($omitted !== []) {
             $findings[] = $this->coverageFinding(sprintf(
-                '%d file(s) were not reviewed because the review size limits were reached.',
-                $omitted,
+                '%d file(s) were not reviewed because the review size limits were reached: %s.',
+                count($omitted),
+                $this->fileNames($omitted),
             ));
         }
 
+        // The title is part of the key because coverage findings share a fingerprint.
         $unique = [];
-        foreach ($findings as $finding) {
-            $unique[$finding->fingerprint()] = $finding;
+        foreach ([...$findings, ...$coverage] as $finding) {
+            $unique[$finding->fingerprint().($finding->ruleId === 'llm.coverage' ? $finding->title : '')] = $finding;
         }
 
         return AnalyzerResult::completed(array_values($unique));
     }
 
     /**
-     * @return array{batches: list<list<array{path: string, content: string}>>, omitted: int, injections: list<ScanFinding>}
+     * @return array{batches: list<list<array{path: string, content: string}>>, omitted: list<string>, partial: list<string>, unreadable: list<string>, injections: list<ScanFinding>}
      */
     private function buildBatches(ScanContext $context, int $maxBatches): array
     {
         $maxFiles = max(1, (int) config('filagora-plugins-security.analyzers.llm.max_files', 150));
-        $maxFileBytes = max(1000, (int) config('filagora-plugins-security.analyzers.llm.max_file_bytes', 60000));
+        $maxFileBytes = $this->maxFileBytes();
         $maxBatchBytes = max($maxFileBytes, (int) config('filagora-plugins-security.analyzers.llm.max_batch_bytes', 120000));
 
         $candidates = [];
         $injections = [];
+        $partial = [];
+        $unreadable = [];
         foreach ($context->files() as $file) {
             $path = $this->safePath($context->relativePath($file));
-            if (! $this->isReviewable($file, $path)) {
+
+            if (in_array(strtolower($file->getExtension()), self::UNREADABLE_EXTENSIONS, true)) {
+                $unreadable[] = $path;
+
                 continue;
             }
 
-            $content = (string) @file_get_contents($file->getPathname(), false, null, 0, $maxFileBytes);
-            if ($content === '' || str_contains($content, "\0")) {
+            if (! $this->isReviewable($file)) {
                 continue;
             }
 
-            $content = mb_scrub($content, 'UTF-8');
+            $content = @file_get_contents($file->getPathname(), false, null, 0, $maxFileBytes);
+
+            if ($content === false) {
+                $unreadable[] = $path;
+
+                continue;
+            }
+
+            if ($content === '') {
+                continue;
+            }
+
+            if ($file->getSize() > $maxFileBytes) {
+                $partial[] = $path;
+            }
+
+            // A NUL byte is legal in PHP source, so the file is still read.
+            $content = mb_scrub(str_replace("\0", ' ', $content), 'UTF-8');
             $injection = $this->findInjectionAttempt($path, $content);
             if ($injection instanceof ScanFinding) {
                 $injections[] = $injection;
@@ -188,7 +241,7 @@ class LlmAnalyzer implements ReleaseAnalyzer
 
         usort($candidates, fn (array $a, array $b): int => [$b['priority'], $a['path']] <=> [$a['priority'], $b['path']]);
 
-        $omitted = max(0, count($candidates) - $maxFiles);
+        $omitted = array_column(array_slice($candidates, $maxFiles), 'path');
         $candidates = array_slice($candidates, 0, $maxFiles);
 
         $batches = [];
@@ -204,9 +257,9 @@ class LlmAnalyzer implements ReleaseAnalyzer
                 $currentBytes = 0;
 
                 if (count($batches) >= $maxBatches) {
-                    $omitted += count($candidates) - $index;
+                    $omitted = [...array_column(array_slice($candidates, $index), 'path'), ...$omitted];
 
-                    return ['batches' => $batches, 'omitted' => $omitted, 'injections' => $injections];
+                    return ['batches' => $batches, 'omitted' => $omitted, 'partial' => $partial, 'unreadable' => $unreadable, 'injections' => $injections];
                 }
             }
 
@@ -218,7 +271,23 @@ class LlmAnalyzer implements ReleaseAnalyzer
             $batches[] = $current;
         }
 
-        return ['batches' => $batches, 'omitted' => $omitted, 'injections' => $injections];
+        return ['batches' => $batches, 'omitted' => $omitted, 'partial' => $partial, 'unreadable' => $unreadable, 'injections' => $injections];
+    }
+
+    private function maxFileBytes(): int
+    {
+        return max(1000, (int) config('filagora-plugins-security.analyzers.llm.max_file_bytes', 60000));
+    }
+
+    /**
+     * @param  list<string>  $paths
+     */
+    private function fileNames(array $paths): string
+    {
+        sort($paths);
+        $more = count($paths) - self::NAMED_FILES;
+
+        return implode(', ', array_slice($paths, 0, self::NAMED_FILES)).($more > 0 ? " and {$more} more" : '');
     }
 
     /**
@@ -276,17 +345,56 @@ class LlmAnalyzer implements ReleaseAnalyzer
         return null;
     }
 
-    private function isReviewable(SplFileInfo $file, string $path): bool
+    /**
+     * Source by its name, or anything at all that holds a PHP opening tag.
+     */
+    private function isReviewable(SplFileInfo $file): bool
     {
-        $lower = strtolower($path);
+        $extension = strtolower($file->getExtension());
 
-        if (str_contains($lower, '/vendor/') || str_starts_with($lower, 'vendor/')
-            || str_contains($lower, 'node_modules/') || str_contains($lower, '__macosx/')
-            || str_ends_with($lower, '.min.js')) {
+        return in_array($extension, [...StaticPhpAnalyzer::PHP_EXTENSIONS, ...self::OTHER_EXTENSIONS], true)
+            || in_array(strtolower($file->getFilename()), self::SETTINGS_FILES, true)
+            || $this->holdsPhp($file->getPathname());
+    }
+
+    private function holdsPhp(string $path): bool
+    {
+        $handle = @fopen($path, 'rb');
+
+        if ($handle === false) {
             return false;
         }
 
-        return in_array(strtolower($file->getExtension()), self::EXTENSIONS, true);
+        try {
+            $tail = '';
+
+            while (! feof($handle)) {
+                // The end of the last piece is kept, so a tag split between two is still seen.
+                $piece = $tail.(string) fread($handle, 65536);
+
+                if (stripos($piece, '<?php') !== false || str_contains($piece, '<?=')) {
+                    return true;
+                }
+
+                $tail = substr($piece, -4);
+            }
+
+            return false;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Whether the file looks like someone else's code, or a copy made for the browser: read after
+     * the plugin's own when not everything fits.
+     */
+    private function isSecondary(string $path): bool
+    {
+        $lower = '/'.strtolower($path);
+
+        return str_contains($lower, '/vendor/') || str_contains($lower, '/node_modules/')
+            || str_contains($lower, '/__macosx/') || str_ends_with($lower, '.min.js');
     }
 
     private function priority(string $path, string $content): int
@@ -302,6 +410,11 @@ class LlmAnalyzer implements ReleaseAnalyzer
         }
         if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'php') {
             $score += 5;
+        }
+
+        // Enough to put it after all of the plugin's own files, whatever it holds.
+        if ($this->isSecondary($path)) {
+            $score -= 1000;
         }
 
         return $score + min(100, 10 * (int) preg_match_all(self::RISK_PATTERN, $content));

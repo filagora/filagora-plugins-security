@@ -5,6 +5,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ScanIncomplete`, dispatched when the scan of a new upload does not finish, and a mail to the support address about it.
+- `scanner.hold_unfinished_uploads` (on by default): such a release is quarantined if it is already live.
+
+### Changed
+
+- A scan in which any analyzer failed is recorded as failed, including one whose job died. What the other analyzers found still counts for quarantine and archiving.
+- A finding's fingerprint now includes the contents of its file, so a decision about it holds only while the file is unchanged. **Findings accepted before this release need to be accepted again** after their release is next scanned.
+- The static checks read a function name however its namespace is written, check up to 5000 files (`max_files`) and say when they stop early, and report a file whose syntax check runs out of time.
+- The AI review also reads bundled libraries, minified scripts, files with NUL bytes, templates, server settings files and anything holding PHP, reads the plugin's own code first, and names what it read only in part or not at all.
+- Semgrep runs with its own settings for what it reads and reports, has no file size limit, and reports its errors as a finding.
+
 ## [0.1.9] - 2026-11-30
 
 ### Changed

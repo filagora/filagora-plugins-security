@@ -78,14 +78,25 @@ it('follows the configured threshold', function (string $threshold, ScanSeverity
     ['none', ScanSeverity::INFO, PluginStatus::ACTIVE],
 ]);
 
-it('does not look at a scan that did not complete', function () {
+it('does not look at a scan that has not finished', function () {
     $release = releaseWith();
     $scan = finishedScan($release, ScanSeverity::CRITICAL, [finding(ScanSeverity::CRITICAL)]);
-    $scan->update(['status' => ScanStatus::FAILED]);
+    $scan->update(['status' => ScanStatus::RUNNING]);
 
     evaluate($release, $scan);
 
     expect($release->refresh()->status)->toBe(PluginStatus::ACTIVE);
+});
+
+it('lifts nothing for a scan that was skipped', function () {
+    config(['filagora-plugins-security.scanner.auto_clear_when_clean' => true]);
+    $release = releaseWith(status: PluginStatus::QUARANTINED);
+    $scan = finishedScan($release);
+    $scan->update(['status' => ScanStatus::SKIPPED]);
+
+    evaluate($release, $scan);
+
+    expect($release->refresh()->status)->toBe(PluginStatus::QUARANTINED);
 });
 
 it('does not count findings a moderator has accepted for the plugin', function () {

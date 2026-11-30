@@ -54,6 +54,9 @@ what that means for the release:
   becomes `quarantined`, which every list, search, download and feed already treats as not public, the status it had
   is remembered, and a note says why. Findings a moderator has accepted for that plugin do not count.
 - A serious finding (high or worse) in a new upload tells the support address.
+- A scan in which any analyzer failed is recorded as failed. What the others found still counts, nothing is lifted,
+  and for a new upload the support address is told and a release that is already live is quarantined
+  (`scanner.hold_unfinished_uploads`).
 - With `scanner.auto_clear_when_clean`, a clean re-scan lifts the quarantine.
 - The uploader and the owner get one email, when the scan of the upload ends. Later scans are read on the dashboard.
 
@@ -92,8 +95,9 @@ app(\Filagora\PluginsSecurity\Services\FindingReviews::class)->accept($release, 
 ```
 
 Both need the `filagora.plugins.security` key from the access checker (remap it in `gates`), want a reason, and throw
-`SecurityRefused` with a reason and a message that is safe to show. A finding's fingerprint is the same on every scan
-of the same code, so accepting it once stops it counting for that plugin from then on.
+`SecurityRefused` with a reason and a message that is safe to show. A finding's fingerprint is made from the rule, the
+file's path and the file's contents, so accepting it stops it counting for that plugin for as long as that file stays
+the same. A changed file is reviewed again.
 
 A release whose latest scan still holds a finding at or above `archive.keep_at_severity` (default `high`) that nobody
 has accepted is kept active when old releases are archived.
@@ -103,7 +107,9 @@ has accepted is kept active when old releases are archived.
 An advisory review by a language model, run only when staff ask for it (it costs money). The package builds the
 prompts, batches the source, treats the plugin's code as data, drops findings that name a file or quote code that is
 not there, flags text aimed at manipulating a reviewer, and caps every finding below critical: it can flag a release
-for a moderator but never quarantines one. It knows no provider. Bind your own `LlmReviewer`:
+for a moderator but never quarantines one. It knows no provider. It reads PHP, JavaScript, SQL, JSON and template files, server settings files and anything holding
+PHP, the plugin's own code before bundled libraries, and names in a coverage finding what it read only in part or
+not at all. Bind your own `LlmReviewer`:
 
 ```php
 $this->app->bind(\Filagora\PluginsSecurity\Contracts\LlmReviewer::class, MyReviewer::class);
@@ -129,7 +135,7 @@ plugin releases screen (through the plugins package's `ReleaseScreens`), for any
 #### Events and mail
 
 `ScanFinished`, `ReleaseQuarantined` (with whether to tell the authors), `QuarantineCleared`, `SeriousFindingFlagged`
-(uploads only) and `LlmReviewFinished`. The default emails read their words from
+and `ScanIncomplete` (both uploads only) and `LlmReviewFinished`. The default emails read their words from
 `resources/lang/en/notifications.php`; set `mail.enabled` to false to send your own from the events.
 
 ## Requirements

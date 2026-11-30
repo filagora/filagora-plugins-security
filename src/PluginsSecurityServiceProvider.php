@@ -29,6 +29,7 @@ use Filagora\PluginsSecurity\Events\LlmReviewFinished;
 use Filagora\PluginsSecurity\Events\QuarantineCleared;
 use Filagora\PluginsSecurity\Events\ReleaseQuarantined;
 use Filagora\PluginsSecurity\Events\ScanFinished;
+use Filagora\PluginsSecurity\Events\ScanIncomplete;
 use Filagora\PluginsSecurity\Events\SeriousFindingFlagged;
 use Filagora\PluginsSecurity\Listeners\QueueScanOnSubmission;
 use Filagora\PluginsSecurity\Listeners\SendSecurityMail;
@@ -93,6 +94,7 @@ class PluginsSecurityServiceProvider extends ServiceProvider
         Event::listen(ReleaseQuarantined::class, [SendSecurityMail::class, 'quarantined']);
         Event::listen(QuarantineCleared::class, [SendSecurityMail::class, 'cleared']);
         Event::listen(SeriousFindingFlagged::class, [SendSecurityMail::class, 'flagged']);
+        Event::listen(ScanIncomplete::class, [SendSecurityMail::class, 'incomplete']);
         Event::listen(LlmReviewFinished::class, [SendSecurityMail::class, 'reviewFinished']);
 
         $this->declareEntitlements();

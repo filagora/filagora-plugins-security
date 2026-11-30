@@ -9,6 +9,7 @@ use Filagora\PluginsSecurity\Analysis\ScanContext;
 use Filagora\PluginsSecurity\Analysis\ScanFinding;
 use Filagora\PluginsSecurity\Contracts\ReleaseAnalyzer;
 use Filagora\PluginsSecurity\Enums\ScanSeverity;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Process;
 use SplFileInfo;
 
@@ -30,13 +31,15 @@ use SplFileInfo;
 class StaticPhpAnalyzer implements ReleaseAnalyzer
 {
     /** Bump when the rules below change. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
-    private const PHP_EXTENSIONS = ['php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phps', 'inc'];
+    /** File extensions read as PHP. */
+    public const PHP_EXTENSIONS = ['php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phps', 'inc'];
 
     /**
      * Function name (lowercase) => [rule id, severity]. Matched only when the
-     * token is a bare call: `name` T_STRING immediately followed by `(`.
+     * token is a call to the global function: the name, however its namespace is
+     * written (`system`, `\system`, `namespace\system`), followed by `(`.
      *
      * @var array<string, array{0: string, 1: ScanSeverity}>
      */
@@ -72,7 +75,7 @@ class StaticPhpAnalyzer implements ReleaseAnalyzer
     public function analyze(ScanContext $context): AnalyzerResult
     {
         $config = (array) config('filagora-plugins-security.analyzers.static_php', []);
-        $maxFiles = (int) ($config['max_files'] ?? 2000);
+        $maxFiles = (int) ($config['max_files'] ?? 5000);
         $lintTimeout = (int) ($config['timeout_seconds'] ?? 5);
         $phpBinary = (string) ($config['php_binary'] ?? PHP_BINARY);
         /** @var list<string> $knownBad */
@@ -83,6 +86,11 @@ class StaticPhpAnalyzer implements ReleaseAnalyzer
 
         foreach ($context->files() as $file) {
             if ($filesChecked >= $maxFiles) {
+                $findings[] = new ScanFinding(
+                    $this->name(), 'static-coverage', ScanSeverity::MEDIUM,
+                    "Only the first {$maxFiles} files were checked",
+                );
+
                 break;
             }
             $filesChecked++;
@@ -180,7 +188,16 @@ class StaticPhpAnalyzer implements ReleaseAnalyzer
 
         try {
             file_put_contents($tempPath, $contents);
-            $result = Process::timeout($timeout)->run([$phpBinary, '-l', $tempPath]);
+
+            try {
+                $result = Process::timeout($timeout)->run([$phpBinary, '-l', $tempPath]);
+            } catch (ProcessTimedOutException) {
+                // One slow file must not stop the rest of the release being checked.
+                return new ScanFinding(
+                    $this->name(), 'php-lint-timeout', ScanSeverity::MEDIUM,
+                    'The syntax check of this file ran out of time', $relative,
+                );
+            }
 
             // `php -l` exits 255 for a file it cannot parse. Anything else that fails (a missing
             // or wrong binary) says nothing about the file, so it is not reported as its fault.
@@ -241,20 +258,20 @@ class StaticPhpAnalyzer implements ReleaseAnalyzer
                 continue;
             }
 
-            if (! is_array($token) || $token[0] !== T_STRING) {
+            if (! is_array($token) || ! in_array($token[0], [T_STRING, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE], true)) {
                 continue;
             }
 
-            $name = strtolower($token[1]);
+            $name = $this->globalName($token);
             if (! isset(self::DANGEROUS_CALLS[$name])) {
                 continue;
             }
 
             // Only flag a call: next significant token is "(". Skips method
-            // calls / property access (preceded by -> or ::) and use/function
-            // declarations.
+            // calls / property access (preceded by -> or ::), `new` and
+            // function declarations.
             $prev = $this->previousSignificant($tokens, $i);
-            if (is_array($prev) && in_array($prev[0], [T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NULLSAFE_OBJECT_OPERATOR], true)) {
+            if (is_array($prev) && in_array($prev[0], [T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NULLSAFE_OBJECT_OPERATOR, T_NEW], true)) {
                 continue;
             }
 
@@ -271,6 +288,23 @@ class StaticPhpAnalyzer implements ReleaseAnalyzer
         }
 
         return $findings;
+    }
+
+    /**
+     * The name a token gives a global function, in lower case. A name inside another namespace
+     * keeps its separator, so it matches nothing.
+     *
+     * @param  array{0:int,1:string,2:int}  $token
+     */
+    private function globalName(array $token): string
+    {
+        $name = strtolower($token[1]);
+
+        return match ($token[0]) {
+            T_NAME_FULLY_QUALIFIED => substr($name, 1),
+            T_NAME_RELATIVE => substr($name, strlen('namespace\\')),
+            default => $name,
+        };
     }
 
     /**
