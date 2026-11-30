@@ -13,6 +13,7 @@ use Filagora\PluginsSecurity\Events\LlmReviewFinished;
 use Filagora\PluginsSecurity\Events\QuarantineCleared;
 use Filagora\PluginsSecurity\Events\ReleaseQuarantined;
 use Filagora\PluginsSecurity\Events\ScanFinished;
+use Filagora\PluginsSecurity\Events\ScanIncomplete;
 use Filagora\PluginsSecurity\Events\SeriousFindingFlagged;
 use Filagora\PluginsSecurity\Models\SecurityScan;
 use Filagora\PluginsSecurity\Notifications\SecurityNotification;
@@ -117,6 +118,31 @@ final class SendSecurityMail
                     ? __('filagora-plugins-security::notifications.finding_flagged.held')
                     : __('filagora-plugins-security::notifications.finding_flagged.public'),
             ],
+            forStaff: true,
+            scan: $event->scan,
+        ));
+    }
+
+    public function incomplete(ScanIncomplete $event): void
+    {
+        $support = config('filagora-plugins.mail.support_email');
+
+        if (! $this->enabled() || ! is_string($support) || filter_var($support, FILTER_VALIDATE_EMAIL) === false) {
+            return;
+        }
+
+        $release = $event->release;
+        $state = match ($release->status) {
+            PluginStatus::QUARANTINED => 'held',
+            PluginStatus::ACTIVE => 'public',
+            default => 'waiting',
+        };
+
+        Notification::route('mail', $support)->notify($this->notification(
+            'scan_incomplete',
+            $release,
+            $this->replace($release),
+            [__("filagora-plugins-security::notifications.scan_incomplete.{$state}")],
             forStaff: true,
             scan: $event->scan,
         ));

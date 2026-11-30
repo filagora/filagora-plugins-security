@@ -34,6 +34,14 @@ return [
         'held' => 'The release has been quarantined and is hidden until it is cleared.',
         'public' => 'The release remains public. Review it, and quarantine it by hand if needed.',
     ],
+    'scan_incomplete' => [
+        'subject' => '[Security] :plugin v:version: scan did not finish',
+        'intro' => 'The scan of the new upload of :plugin v:version did not finish, so it has not been fully checked.',
+        'action' => 'Review the release',
+        'held' => 'The release has been quarantined and is hidden until it is cleared.',
+        'public' => 'The release is public. Review it, and quarantine it by hand if needed.',
+        'waiting' => 'The release is not public yet. Check it before approving it.',
+    ],
     'review_finished' => [
         'subject' => '[AI review] :plugin v:version: finished',
         'intro' => 'Your AI review of :plugin v:version has finished. The worst finding is :severity. The review is advisory and does not affect the standard scan or a quarantine.',

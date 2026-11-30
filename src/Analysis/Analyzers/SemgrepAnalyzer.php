@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Process;
 class SemgrepAnalyzer implements ReleaseAnalyzer
 {
     /** Bump when the invocation or severity mapping changes. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     private ?string $resolvedVersion = null;
 
@@ -62,7 +62,11 @@ class SemgrepAnalyzer implements ReleaseAnalyzer
     {
         $timeout = (int) config('filagora-plugins-security.analyzers.semgrep.timeout_seconds', 300);
 
-        $result = Process::timeout($timeout)->run([
+        if (! $this->replaceIgnoreFiles($context)) {
+            return AnalyzerResult::failed('The archive\'s ignore files for semgrep could not be replaced.');
+        }
+
+        $result = Process::path($context->extractedPath)->timeout($timeout)->run([
             $this->binary(),
             'scan',
             '--config', $this->rulesetPath(),
@@ -70,6 +74,10 @@ class SemgrepAnalyzer implements ReleaseAnalyzer
             '--quiet',
             '--metrics=off',
             '--disable-version-check',
+            // Nothing in the upload may say what is left unreported or unread.
+            '--disable-nosem',
+            '--no-git-ignore',
+            '--max-target-bytes=0',
             '--timeout', '30',
             $context->extractedPath,
         ]);
@@ -105,7 +113,29 @@ class SemgrepAnalyzer implements ReleaseAnalyzer
             );
         }
 
+        if (is_array($decoded['errors'] ?? null) && $decoded['errors'] !== []) {
+            $findings[] = new ScanFinding(
+                $this->name(), 'semgrep-coverage', ScanSeverity::LOW,
+                sprintf('Semgrep reported %d error(s), so some code may not have been checked', count($decoded['errors'])),
+            );
+        }
+
         return AnalyzerResult::completed($findings);
+    }
+
+    /**
+     * Take away the upload's `.semgrepignore` files and put an empty one at the top, which also
+     * replaces the paths Semgrep leaves out by itself (tests and vendor folders among them).
+     */
+    private function replaceIgnoreFiles(ScanContext $context): bool
+    {
+        foreach ($context->files() as $file) {
+            if ($file->getFilename() === '.semgrepignore' && ! @unlink($file->getPathname())) {
+                return false;
+            }
+        }
+
+        return @file_put_contents($context->extractedPath.'/.semgrepignore', '') !== false;
     }
 
     private function mapSeverity(string $semgrepSeverity): ScanSeverity

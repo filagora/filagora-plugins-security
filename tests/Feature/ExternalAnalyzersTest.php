@@ -211,3 +211,42 @@ describe('Semgrep', function () {
         'no results' => [fn () => Process::result('{"errors": []}', exitCode: 0), 'semgrep produced no parseable JSON.'],
     ]);
 });
+
+describe('Semgrep and what the upload says about it', function () {
+    it('ignores suppressions and ignore files inside the upload', function () {
+        config(['filagora-plugins-security.analyzers.semgrep.enabled' => true]);
+        $directory = scratchDirectory();
+        $context = contextFor($directory);
+        mkdir($directory.'/tests', 0700);
+        file_put_contents($directory.'/.semgrepignore', 'a.php');
+        file_put_contents($directory.'/tests/.semgrepignore', '*');
+        $seen = [];
+        Process::fake(function (PendingProcess $process) use (&$seen, $directory) {
+            $seen = [$process->command, $process->path, file_get_contents($directory.'/.semgrepignore'), file_exists($directory.'/tests/.semgrepignore')];
+
+            return Process::result('{"results": []}');
+        });
+
+        (new SemgrepAnalyzer)->analyze($context);
+        [$command, $path, $ignored, $nested] = $seen;
+        @unlink($directory.'/tests/.semgrepignore');
+        @unlink($directory.'/.semgrepignore');
+        rmdir($directory.'/tests');
+
+        expect($command)->toContain('--disable-nosem', '--no-git-ignore', '--max-target-bytes=0')
+            ->and($path)->toBe($directory)
+            ->and($ignored)->toBe('')
+            ->and($nested)->toBeFalse();
+    });
+
+    it('says when Semgrep could not read something', function () {
+        config(['filagora-plugins-security.analyzers.semgrep.enabled' => true]);
+        $directory = scratchDirectory();
+        Process::fake(['*' => Process::result('{"results": [], "errors": [{"message": "parse error"}]}')]);
+
+        $result = (new SemgrepAnalyzer)->analyze(contextFor($directory));
+        @unlink($directory.'/.semgrepignore');
+
+        expect(collect($result->findings)->pluck('ruleId')->all())->toBe(['semgrep-coverage']);
+    });
+});

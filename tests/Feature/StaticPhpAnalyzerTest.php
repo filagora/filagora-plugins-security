@@ -6,6 +6,11 @@ use Filagora\PluginsSecurity\Analysis\Analyzers\StaticPhpAnalyzer;
 use Filagora\PluginsSecurity\Enums\ScanSeverity;
 use Filagora\PluginsSecurity\Enums\ScanTrigger;
 use Filagora\PluginsSecurity\Services\Scanner;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Process\FakeProcessResult;
+use Illuminate\Support\Facades\Process;
+use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyTimedOut;
+use Symfony\Component\Process\Process as SymfonyProcess;
 
 /**
  * The rule ids the static checks raise for an archive holding these files.
@@ -156,13 +161,13 @@ it('leaves other files alone', function () {
 it('stops after the configured number of files', function () {
     config(['filagora-plugins-security.analyzers.static_php.max_files' => 2]);
 
-    expect(rulesFor(['a.php' => '<?php eval($x);', 'b.php' => '<?php eval($x);', 'c.php' => '<?php eval($x);']))->toHaveCount(2);
+    expect(rulesFor(['a.php' => '<?php eval($x);', 'b.php' => '<?php eval($x);', 'c.php' => '<?php eval($x);']))->toBe(['eval-construct', 'eval-construct', 'static-coverage']);
 });
 
 it('gives the same fingerprint to the same finding in a later scan, and another for another file', function () {
     useStaticAnalyzerOnly();
     $one = app(Scanner::class)->scan(releaseWith(['a.php' => "<?php\neval(\$x);"], slug: 'one'), ScanTrigger::MANUAL)->findings[0]['fingerprint'];
-    $again = app(Scanner::class)->scan(releaseWith(['a.php' => "<?php\n\n\neval(\$x);"], slug: 'two'), ScanTrigger::MANUAL)->findings[0]['fingerprint'];
+    $again = app(Scanner::class)->scan(releaseWith(['a.php' => "<?php\neval(\$x);"], slug: 'two'), ScanTrigger::MANUAL)->findings[0]['fingerprint'];
     $other = app(Scanner::class)->scan(releaseWith(['b.php' => "<?php\neval(\$x);"], slug: 'three'), ScanTrigger::MANUAL)->findings[0]['fingerprint'];
 
     expect($again)->toBe($one)->and($other)->not->toBe($one)->and($one)->toHaveLength(32);
@@ -172,4 +177,39 @@ it('is off when switched off, and says so', function () {
     config(['filagora-plugins-security.analyzers.static_php.enabled' => false]);
 
     expect(app(StaticPhpAnalyzer::class)->isAvailable())->toBeFalse();
+});
+
+it('flags a call written with a namespace marker', function (string $code, string $rule) {
+    expect(rulesFor(['a.php' => "<?php\nnamespace Legacy;\n{$code}\n"]))->toBe([$rule]);
+})->with([
+    'fully qualified' => ['\system($x);', 'system-call'],
+    'fully qualified, upper case' => ['\SHELL_EXEC($x);', 'shell-exec-call'],
+    'relative' => ['namespace\passthru($x);', 'passthru-call'],
+    'fully qualified with a comment' => ['\exec /* run */ ($x);', 'exec-call'],
+]);
+
+it('does not flag a namespaced function or class of the same name', function (string $code) {
+    expect(rulesFor(['a.php' => "<?php\n{$code}\n"]))->toBe([]);
+})->with([
+    'a function in a namespace' => '\Shop\system($x); Shop\exec($x); namespace\Shop\exec($x);',
+    'a class' => '$a = new \System(); $b = new Exec();',
+]);
+
+it('says when it stopped before the last file', function () {
+    config(['filagora-plugins-security.analyzers.static_php.max_files' => 1]);
+
+    expect(rulesFor(['a.txt' => '1', 'b.txt' => '2']))->toBe(['static-coverage']);
+});
+
+it('reads as many files as an archive may hold', function () {
+    expect(config('filagora-plugins-security.analyzers.static_php.max_files'))->toBeGreaterThanOrEqual(5000);
+});
+
+it('reports a file whose syntax check runs out of time, and checks the rest of it', function () {
+    Process::fake(fn () => throw new ProcessTimedOutException(
+        new SymfonyTimedOut(new SymfonyProcess(['php']), SymfonyTimedOut::TYPE_GENERAL),
+        new FakeProcessResult,
+    ));
+
+    expect(rulesFor(['a.php' => "<?php\neval(\$x);\n"]))->toBe(['eval-construct', 'php-lint-timeout']);
 });

@@ -10,6 +10,7 @@ use Filagora\PluginsSecurity\Analysis\AnalyzerResult;
 use Filagora\PluginsSecurity\Analysis\Analyzers;
 use Filagora\PluginsSecurity\Analysis\ArchiveExtractor;
 use Filagora\PluginsSecurity\Analysis\ScanContext;
+use Filagora\PluginsSecurity\Analysis\ScanFinding;
 use Filagora\PluginsSecurity\Analysis\ScanInterrupted;
 use Filagora\PluginsSecurity\Enums\ScanKind;
 use Filagora\PluginsSecurity\Enums\ScanSeverity;
@@ -63,6 +64,31 @@ class Scanner
         );
     }
 
+    /**
+     * Record a scan that never got as far as running, such as one whose job died, and deal with the
+     * release as for any other scan that did not finish.
+     */
+    public function recordFailure(
+        PluginRelease $release,
+        ScanTrigger $trigger,
+        int|string|null $triggeredById,
+        ?DateTimeInterface $queuedAt,
+        string $message,
+    ): SecurityScan {
+        $scan = SecurityScan::query()->create([
+            'plugin_release_id' => $release->getKey(),
+            'kind' => ScanKind::STANDARD,
+            'scanner_version' => Config::scannerVersion(),
+            'status' => ScanStatus::RUNNING,
+            'triggered_by' => $trigger,
+            'triggered_by_user_id' => $triggeredById,
+            'queued_at' => $queuedAt,
+            'started_at' => now(),
+        ]);
+
+        return $this->failed($release, $scan, $message);
+    }
+
     private function run(PluginRelease $release, ScanTrigger $trigger, ?Authenticatable $triggeredBy, ?DateTimeInterface $queuedAt): SecurityScan
     {
         $scan = SecurityScan::query()->create([
@@ -102,8 +128,9 @@ class Scanner
     {
         $findings = [];
         $versions = [];
+        $failedAnalyzers = [];
         $anyCompleted = false;
-        $anyFailed = false;
+        $hashes = [];
 
         foreach ($this->analyzers->all() as $analyzer) {
             $entry = ['version' => $analyzer->version()];
@@ -142,10 +169,10 @@ class Scanner
                 $anyCompleted = true;
 
                 foreach ($result->findings as $finding) {
-                    $findings[] = $finding->toArray();
+                    $findings[] = $this->bindToCode($finding, $context, $hashes)->toArray();
                 }
             } elseif ($result->status === 'failed') {
-                $anyFailed = true;
+                $failedAnalyzers[] = $analyzer->name();
             }
 
             $versions[$analyzer->name()] = $entry;
@@ -157,16 +184,21 @@ class Scanner
             $counts[$finding['severity']] = ($counts[$finding['severity']] ?? 0) + 1;
         }
 
-        $failed = $anyFailed && ! $anyCompleted;
+        // One analyzer that failed leaves the release only partly checked, whatever the others said.
+        $error = match (true) {
+            $failedAnalyzers === [] => null,
+            ! $anyCompleted => 'Every analyzer failed.',
+            default => 'An analyzer failed: '.implode(', ', $failedAnalyzers).'.',
+        };
 
         // Severity and counts come from the whole result; only the stored list is capped.
         $scan->update($this->scrub([
-            'status' => $failed ? ScanStatus::FAILED : ScanStatus::COMPLETED,
+            'status' => $error !== null ? ScanStatus::FAILED : ScanStatus::COMPLETED,
             'highest_severity' => ScanSeverity::highest(array_column($findings, 'severity')),
             'finding_counts' => $counts,
             'findings' => $this->cap($findings),
             'analyzer_versions' => $versions,
-            'error' => $failed ? 'Every analyzer failed.' : null,
+            'error' => $error,
             'finished_at' => now(),
         ]));
 
@@ -195,6 +227,33 @@ class Scanner
         ScanFinished::dispatch($release->refresh(), $scan);
 
         return $scan;
+    }
+
+    /**
+     * Tie a finding in a file to that file's contents. One whose file cannot be read here is tied to
+     * the whole archive, so a decision about it never carries to other code.
+     *
+     * @param  array<string, string>  $hashes  by file, filled as they are worked out
+     */
+    private function bindToCode(ScanFinding $finding, ScanContext $context, array &$hashes): ScanFinding
+    {
+        if ($finding->file === null) {
+            return $finding;
+        }
+
+        return $finding->boundTo($hashes[$finding->file] ??= $this->hashOf($finding->file, $context));
+    }
+
+    private function hashOf(string $file, ScanContext $context): string
+    {
+        $root = realpath($context->extractedPath);
+        $path = realpath($context->extractedPath.'/'.$file);
+
+        if ($root === false || $path === false || ! str_starts_with($path, $root.DIRECTORY_SEPARATOR) || ! is_file($path)) {
+            $path = $context->archivePath;
+        }
+
+        return (string) hash_file('sha256', $path);
     }
 
     /**

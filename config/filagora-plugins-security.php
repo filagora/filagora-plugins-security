@@ -15,7 +15,8 @@ return [
     | once ClamAV or Semgrep are on, so a host may want a worker of its own. `dispatch_on_upload`
     | queues a scan when a release is submitted. `quarantine_threshold` is the lowest severity that
     | quarantines a release (info, low, medium, high or critical), and `auto_clear_when_clean` lifts
-    | a quarantine when a re-scan finds nothing.
+    | a quarantine when a re-scan finds nothing. With `hold_unfinished_uploads`, a new upload that is
+    | already live is quarantined when its scan does not finish.
     |
     */
     'scanner' => [
@@ -25,6 +26,7 @@ return [
         'dispatch_on_upload' => (bool) env('FILAGORA_PLUGINS_SECURITY_DISPATCH_ON_UPLOAD', true),
         'quarantine_threshold' => env('FILAGORA_PLUGINS_SECURITY_QUARANTINE_THRESHOLD', 'critical'),
         'auto_clear_when_clean' => (bool) env('FILAGORA_PLUGINS_SECURITY_AUTO_CLEAR_WHEN_CLEAN', false),
+        'hold_unfinished_uploads' => (bool) env('FILAGORA_PLUGINS_SECURITY_HOLD_UNFINISHED_UPLOADS', true),
     ],
 
     /*
@@ -56,7 +58,7 @@ return [
     'analyzers' => [
         'static_php' => [
             'enabled' => (bool) env('FILAGORA_PLUGINS_SECURITY_STATIC_PHP_ENABLED', true),
-            'max_files' => (int) env('FILAGORA_PLUGINS_SECURITY_STATIC_PHP_MAX_FILES', 2000),
+            'max_files' => (int) env('FILAGORA_PLUGINS_SECURITY_STATIC_PHP_MAX_FILES', 5000),
             'timeout_seconds' => (int) env('FILAGORA_PLUGINS_SECURITY_STATIC_PHP_TIMEOUT_SECONDS', 5),
             // The CLI interpreter that runs `php -l`. In a web request PHP_BINARY is the FPM
             // binary, which cannot lint, so fall back to `php` from the path.

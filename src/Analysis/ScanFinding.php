@@ -8,7 +8,8 @@ use Filagora\PluginsSecurity\Enums\ScanSeverity;
 
 /**
  * One issue an analyzer found. The fingerprint is the same on every scan of the same code, so a
- * moderator's decision about a finding carries to later scans.
+ * moderator's decision about a finding carries to later scans; the scanner adds a hash of the file
+ * the finding is in, so it does not carry to a file that has changed.
  */
 final readonly class ScanFinding
 {
@@ -23,16 +24,34 @@ final readonly class ScanFinding
         public ?string $explanation = null,
         public ?string $confidence = null,
         public ?string $suggestion = null,
+        public ?string $codeHash = null,
     ) {}
+
+    /**
+     * The same finding, tied to the code with this hash.
+     */
+    public function boundTo(string $codeHash): self
+    {
+        return new self(
+            $this->analyzer, $this->ruleId, $this->severity, $this->title, $this->file, $this->line,
+            $this->snippet, $this->explanation, $this->confidence, $this->suggestion, $codeHash,
+        );
+    }
 
     public function fingerprint(): string
     {
-        return substr(hash('sha256', implode("\0", [
+        $parts = [
             $this->analyzer,
             $this->ruleId,
             $this->file ?? '',
             $this->normalizedSnippet(),
-        ])), 0, 32);
+        ];
+
+        if ($this->codeHash !== null) {
+            $parts[] = $this->codeHash;
+        }
+
+        return substr(hash('sha256', implode("\0", $parts)), 0, 32);
     }
 
     /**

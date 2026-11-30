@@ -23,7 +23,7 @@ use Throwable;
 
 /**
  * Scans one release out of band. One attempt: a failure records a failed scan, so the attempt is
- * visible to staff instead of disappearing.
+ * visible to staff instead of disappearing, and holds a new upload that is already live.
  */
 class ScanReleaseJob implements ShouldQueue
 {
@@ -90,19 +90,25 @@ class ScanReleaseJob implements ShouldQueue
             return;
         }
 
-        $scan = SecurityScan::query()->create([
-            'plugin_release_id' => $release->getKey(),
-            'kind' => ScanKind::STANDARD,
-            'scanner_version' => Config::scannerVersion(),
-            'status' => ScanStatus::FAILED,
-            'triggered_by' => $this->trigger,
-            'triggered_by_user_id' => $this->triggeredById,
-            'queued_at' => $this->queuedAt,
-            'started_at' => now(),
-            'finished_at' => now(),
-            'error' => mb_substr(mb_scrub(__('filagora-plugins-security::messages.job_failed', ['message' => $exception->getMessage()]), 'UTF-8'), 0, 2000),
-        ]);
+        // Something that happens once the scan is saved (a mail that cannot be sent, say) says
+        // nothing about the release.
+        $recorded = SecurityScan::query()
+            ->where('plugin_release_id', $release->getKey())
+            ->where('kind', ScanKind::STANDARD->value)
+            ->where('queued_at', $this->queuedAt)
+            ->whereIn('status', array_filter(ScanStatus::cases(), static fn (ScanStatus $status): bool => $status->isFinished()))
+            ->exists();
 
-        $release->forceFill(['latest_security_scan_id' => $scan->getKey()])->saveQuietly();
+        if ($recorded) {
+            return;
+        }
+
+        app(Scanner::class)->recordFailure(
+            $release,
+            $this->trigger,
+            $this->triggeredById,
+            $this->queuedAt,
+            mb_substr(mb_scrub(__('filagora-plugins-security::messages.job_failed', ['message' => $exception->getMessage()]), 'UTF-8'), 0, 2000),
+        );
     }
 }

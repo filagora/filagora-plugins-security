@@ -33,6 +33,14 @@ enum ScanStatus: string
         };
     }
 
+    /**
+     * Whether the analyzers ran, so that what they found counts. A failed scan has run, in part.
+     */
+    public function hasResult(): bool
+    {
+        return $this === self::COMPLETED || $this === self::FAILED;
+    }
+
     public function isFinished(): bool
     {
         return match ($this) {

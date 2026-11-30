@@ -9,7 +9,6 @@ use Filagora\Plugins\Models\Plugin;
 use Filagora\Plugins\Models\PluginRelease;
 use Filagora\PluginsSecurity\Enums\ScanKind;
 use Filagora\PluginsSecurity\Enums\ScanSeverity;
-use Filagora\PluginsSecurity\Enums\ScanStatus;
 use Filagora\PluginsSecurity\Models\SecurityScan;
 use Filagora\PluginsSecurity\Services\AcceptedFindings;
 
@@ -31,7 +30,7 @@ final class SeriousFindingGuard implements ArchiveGuard
 
         $scan = SecurityScan::query()->find($release->latest_security_scan_id);
 
-        if ($scan === null || $scan->kind !== ScanKind::STANDARD || $scan->status !== ScanStatus::COMPLETED) {
+        if ($scan === null || $scan->kind !== ScanKind::STANDARD || ! $scan->status->hasResult()) {
             return null;
         }
 

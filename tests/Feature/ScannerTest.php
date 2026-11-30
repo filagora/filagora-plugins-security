@@ -88,17 +88,17 @@ it('does not run an analyzer that is unavailable', function () {
     expect($unavailable->runs)->toBe(0);
 });
 
-it('survives an analyzer that throws, as long as another completed', function () {
+it('survives an analyzer that throws, and runs the others', function () {
     useAnalyzers(
         new FakeAnalyzer(fn () => throw new RuntimeException('boom'), name: 'bad'),
-        new FakeAnalyzer(fn () => AnalyzerResult::completed([]), name: 'good'),
+        $good = new FakeAnalyzer(fn () => AnalyzerResult::completed([]), name: 'good'),
     );
 
     $scan = scan(releaseWith());
 
-    expect($scan->status)->toBe(ScanStatus::COMPLETED)
+    expect($scan->status)->toBe(ScanStatus::FAILED)
         ->and($scan->analyzer_versions['bad']['status'])->toBe('failed')
-        ->and($scan->error)->toBeNull();
+        ->and($good->runs)->toBe(1);
 });
 
 it('fails the scan when every analyzer failed', function () {
