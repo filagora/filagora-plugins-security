@@ -131,7 +131,7 @@ final class SecurityActions
             ->label(__('filagora-plugins-security::screens.action.quarantine'))
             ->icon('heroicon-o-shield-exclamation')
             ->color('danger')
-            ->visible(fn (PluginRelease $record): bool => ! $record->isQuarantined() && in_array($record->status, [PluginStatus::ACTIVE, PluginStatus::MODERATED], true))
+            ->visible(fn (PluginRelease $record): bool => ! $record->isQuarantined() && in_array($record->status, [PluginStatus::ACTIVE, PluginStatus::MODERATED, PluginStatus::ARCHIVED], true))
             ->schema([Textarea::make('note')->label(__('filagora-plugins-security::screens.action.quarantine_reason'))->required()->rows(3)->maxLength(4000)])
             ->action(fn (PluginRelease $record, array $data) => self::run(
                 fn (Authenticatable $moderator) => app(Quarantine::class)->quarantine($record, $moderator, (string) $data['note']),

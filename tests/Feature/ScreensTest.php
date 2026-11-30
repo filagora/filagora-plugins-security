@@ -263,13 +263,15 @@ describe('quarantine', function () {
         $held = releaseWith(slug: 'held');
         app(Quarantine::class)->quarantine($held, dashboardUser(), 'x');
         $archived = releaseWith(status: PluginStatus::ARCHIVED, slug: 'old');
+        $rejected = releaseWith(status: PluginStatus::REJECTED_FINAL, slug: 'no');
 
         Livewire::test(ListPluginReleases::class)
             ->assertTableActionVisible('quarantine', $live)
             ->assertTableActionHidden('clearQuarantine', $live)
             ->assertTableActionHidden('quarantine', $held)
             ->assertTableActionVisible('clearQuarantine', $held)
-            ->assertTableActionHidden('quarantine', $archived);
+            ->assertTableActionVisible('quarantine', $archived)
+            ->assertTableActionHidden('quarantine', $rejected);
     });
 
     it('clears a quarantine with a resolution note', function () {
