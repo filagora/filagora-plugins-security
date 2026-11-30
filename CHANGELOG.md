@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-11-30
+
 ### Changed
 
 - An archived release can be quarantined, by a scan or by hand (the dashboard offers it), and returns to the archive when the quarantine is lifted. Requires `filagora/filagora-plugins` 0.6.2 or later.
