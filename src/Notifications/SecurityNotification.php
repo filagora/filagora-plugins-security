@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filagora\PluginsSecurity\Notifications;
 
+use Filagora\Core\Support\MailText;
 use Filagora\Plugins\Filament\Resources\PluginReleases\PluginReleaseResource;
 use Filagora\Plugins\Models\PluginRelease;
 use Filagora\PluginsSecurity\Models\SecurityScan;
@@ -54,11 +55,11 @@ class SecurityNotification extends Notification implements ShouldQueue
     {
         $mail = $this->fromSupportAddress(new MailMessage)
             ->subject(__("filagora-plugins-security::notifications.{$this->kind}.subject", $this->replace))
-            ->line(__("filagora-plugins-security::notifications.{$this->kind}.intro", $this->replace));
+            ->line(MailText::line("filagora-plugins-security::notifications.{$this->kind}.intro", $this->replace));
 
         foreach ($this->details as $detail) {
             if (trim($detail) !== '') {
-                $mail->line($detail);
+                $mail->line(MailText::plain($detail));
             }
         }
 

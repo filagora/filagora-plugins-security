@@ -153,3 +153,21 @@ it('keeps a release out of the archive for a finding in a scan that did not fini
 
     expect(app(SeriousFindingGuard::class)->reasonToKeep($release->plugin, $release))->not->toBeNull();
 });
+
+it('puts a plugin name and scan details in the mail as plain text, with no link or image of its own', function () {
+    $release = releaseWith();
+    $notification = new SecurityNotification(
+        'scan_incomplete',
+        $release,
+        ['plugin' => 'Cool [update now](https://evil.example/login)', 'version' => '1.0'],
+        ['Reason: ![](https://evil.example/pixel.gif) [Sign in](https://evil.example/login)'],
+        true,
+    );
+
+    $html = (string) $notification->toMail(new AnonymousNotifiable)->render();
+
+    expect($html)->not->toContain('<a href="https://evil.example')
+        ->and($html)->not->toContain('src="https://evil.example')
+        ->and($html)->toContain('update now')
+        ->and($html)->toContain('Sign in');
+});
