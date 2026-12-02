@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-02
+
 ### Fixed
 
 - Security emails put the plugin name and the detail lines in as plain text, so a Markdown link or image in a plugin name no longer appears in the mail.
