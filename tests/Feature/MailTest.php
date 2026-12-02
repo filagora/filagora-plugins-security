@@ -214,7 +214,7 @@ describe('the email', function () {
         $mail = rendered(new SecurityNotification('quarantine_cleared', $release, ['plugin' => 'Widget', 'version' => '1.0.0']), $owner);
 
         expect($mail->subject)->toBe('Security hold lifted on Widget v1.0.0')
-            ->and($mail->introLines[0])->toContain('has passed review and is public again');
+            ->and((string) $mail->introLines[0])->toContain('has passed review and is public again');
     });
 
     it('links an author to the plugin page when the route is set', function () {

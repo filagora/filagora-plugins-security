@@ -5,6 +5,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Security emails put the plugin name and the detail lines in as plain text, so a Markdown link or image in a plugin name no longer appears in the mail.
+
+### Changed
+
+- Requires `filagora/filagora-core` 0.2.8 or later (for `MailText`).
+
 ## [0.1.10] - 2026-11-30
 
 ### Added
