@@ -9,4 +9,4 @@ permissions:
 
 jobs:
   release:
-    uses: filagora/filagora-shared/.github/workflows/release.yml@master
+    uses: filagora/filagora-shared/.github/workflows/release.yml@workflows-v1
