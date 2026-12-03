@@ -10,11 +10,19 @@ permissions:
 
 jobs:
   tests:
-    uses: filagora/filagora-shared/.github/workflows/tests.yml@master
+    uses: filagora/filagora-shared/.github/workflows/tests.yml@workflows-v1
 
   lint:
-    uses: filagora/filagora-shared/.github/workflows/lint.yml@master
+    uses: filagora/filagora-shared/.github/workflows/lint.yml@workflows-v1
 
   leak-scan:
-    uses: filagora/filagora-shared/.github/workflows/leak-scan.yml@master
+    uses: filagora/filagora-shared/.github/workflows/leak-scan.yml@workflows-v1
     secrets: inherit
+
+  # A release is tagged only after the tests, lint and leak scan of this very push have passed.
+  tag:
+    needs: [tests, lint, leak-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    uses: filagora/filagora-shared/.github/workflows/tag.yml@workflows-v1
