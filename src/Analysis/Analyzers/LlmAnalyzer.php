@@ -159,7 +159,7 @@ class LlmAnalyzer implements ReleaseAnalyzer
         }
 
         // parseFindings() counts what it discards on the property, which static analysis cannot see.
-        if ($this->discarded > 0) { // @phpstan-ignore greater.alwaysFalse
+        if ($this->discarded > 0) {
             $findings[] = $this->coverageFinding(sprintf(
                 '%d finding(s) from the model were discarded because they named a file or quoted code that was not in the reviewed files.',
                 $this->discarded,
