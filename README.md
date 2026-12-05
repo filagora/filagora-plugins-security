@@ -169,6 +169,8 @@ differs. Publish it with `php artisan vendor:publish --tag=filagora-plugins-secu
 Extend through documented contracts, events and registries. Anything not documented
 is `@internal`.
 
+Step-by-step guides: [set up release scanning](docs/set-up-release-scanning.md), [quarantine and review findings](docs/quarantine-and-review-findings.md) and [add an analyzer](docs/add-an-analyzer.md).
+
 ## Testing
 
 ```bash
