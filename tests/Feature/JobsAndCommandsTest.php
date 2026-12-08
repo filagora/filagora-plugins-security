@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Filagora\Plugins\Enums\PluginStatus;
+use Filagora\Plugins\Events\ReleaseFileReplaced;
 use Filagora\Plugins\Events\ReleaseSubmitted;
 use Filagora\Plugins\Release\ReleaseInput;
 use Filagora\Plugins\Services\Releases;
@@ -35,6 +36,19 @@ describe('on submission', function () {
         Queue::assertPushedOn('security', ScanReleaseJob::class, fn (ScanReleaseJob $job) => $job->releaseId === $release->id
             && $job->trigger === ScanTrigger::UPLOAD
             && $job->triggeredById === $submitter->id);
+    });
+
+    it('queues a scan when the file of a release is replaced', function () {
+        config(['filagora-plugins-security.scanner.dispatch_on_upload' => true]);
+        Queue::fake();
+        $moderator = TestUser::make('Mo');
+        $release = releaseWith();
+
+        ReleaseFileReplaced::dispatch($release->plugin, $release, $moderator);
+
+        Queue::assertPushed(ScanReleaseJob::class, fn (ScanReleaseJob $job) => $job->releaseId === $release->id
+            && $job->trigger === ScanTrigger::UPLOAD
+            && $job->triggeredById === $moderator->id);
     });
 
     it('queues on the default queue when none is named', function () {

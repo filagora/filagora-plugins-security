@@ -13,6 +13,7 @@ use Filagora\Core\Support\GateAbilities;
 use Filagora\Entitlements\Registry\Definition;
 use Filagora\Entitlements\Registry\EntitlementRegistry;
 use Filagora\Plugins\Archiving\ArchiveGuards;
+use Filagora\Plugins\Events\ReleaseFileReplaced;
 use Filagora\Plugins\Events\ReleaseSubmitted;
 use Filagora\Plugins\Models\PluginRelease;
 use Filagora\Plugins\Support\Models;
@@ -90,6 +91,7 @@ class PluginsSecurityServiceProvider extends ServiceProvider
         $this->app->make(ArchiveGuards::class)->register($this->app->make(SeriousFindingGuard::class));
 
         Event::listen(ReleaseSubmitted::class, QueueScanOnSubmission::class);
+        Event::listen(ReleaseFileReplaced::class, QueueScanOnSubmission::class);
         Event::listen(ScanFinished::class, [SendSecurityMail::class, 'scanFinished']);
         Event::listen(ReleaseQuarantined::class, [SendSecurityMail::class, 'quarantined']);
         Event::listen(QuarantineCleared::class, [SendSecurityMail::class, 'cleared']);
