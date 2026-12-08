@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A release whose file is replaced is scanned again, as a new upload (needs filagora-plugins 0.6.4).
+
 ## [0.1.11] - 2026-12-02
 
 ### Fixed
