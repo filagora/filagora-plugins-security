@@ -21,7 +21,7 @@ You end up with every plugin release scanned when it is uploaded, serious ones t
    | --- | --- | --- |
    | `static_php` | Nothing | PHP syntax errors, dangerous calls found with the tokenizer, obfuscated payloads, PHAR archives, PHP handlers in `.htaccess` and similar |
    | `clamav` | `clamdscan` or `clamscan` | Any signature match, always critical |
-   | `semgrep` | `semgrep` | The rules in `resources/semgrep`, or your own through `ruleset_path` |
+   | `semgrep` | `semgrep` | The rules in `resources/semgrep`: PHP request data reaching a dangerous call (followed through variables), PHP and JavaScript that hides or loads code, and a form field value passed to a call that sends it out. Or your own through `ruleset_path` |
 
    An analyzer that is off, or whose binary is missing, is recorded as skipped and never fails the scan.
 
@@ -33,6 +33,8 @@ You end up with every plugin release scanned when it is uploaded, serious ones t
    ```
 
    Set `auto_clear_when_clean` to `true` to lift a quarantine when a re-scan finds nothing. A scan in which an analyzer failed is recorded as failed. What the others found still counts, and a release that is already live is quarantined while `hold_unfinished_uploads` is on.
+
+   Semgrep findings are graded for review, not for blocking: only the rare, severe shapes (code execution, command injection, `unserialize` on request data, code run out of a decoder) are `high`; SQL, include and file-path findings are `medium` and output findings are `low`. Static analysis cannot see a whitelist or a check made elsewhere, so a moderator reads them. A finding at `high` also keeps a release from being archived until it is accepted.
 
 3. Give the scan jobs a queue of their own if you want one, with `scanner.queue` (`FILAGORA_PLUGINS_SECURITY_QUEUE`). Set `scanner.timeout_seconds` if scans of large archives need longer.
 

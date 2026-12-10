@@ -1,0 +1,340 @@
+# Taint rules for PHP: request data (`$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`) that reaches a
+# dangerous call without being cleaned on the way. Unlike the direct-argument rules in
+# php-security.yml these follow the value through variables, concatenation and function calls.
+#
+# Severity: code execution, command injection and unserialize are `ERROR` (they are rare and severe). SQL,
+# file inclusion, file paths are `WARNING` and output is `INFO`: static analysis cannot see a whitelist
+# or a check made elsewhere, so a moderator needs to look. A finding at `high` also keeps a release from
+# being archived until it is accepted, which is too much weight for a guess.
+#
+# A sanitizer is listed only where it really neutralises the sink it is listed for. A cast to an
+# integer or float, or a hash (hex digits only), cleans every sink; `escapeshellarg` only shell
+# commands, and so on. The result of a method or static call is not treated as request data: a
+# database row or an API reply fetched with a request value in the query is not that value. The Zen
+# Cart helpers listed as sanitizers were checked against the core: the `zen_draw_*` fields and
+# `zen_href_link` pass what they print through `zen_output_string`, and
+# `zen_build_keyword_where_clause` builds its SQL with `bindVars`. Fixtures live
+# in tests/semgrep and are run by the package's tests.
+rules:
+  - id: php-taint-sql-injection
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    message: Request data reaches a database query without being escaped or bound (SQL injection).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: zen_db_input(...)
+      - pattern: $DB->prepare_input(...)
+      - pattern: $DB->bindVars(...)
+      - pattern: zen_build_keyword_where_clause(...)
+      - pattern: mysqli_real_escape_string(...)
+      - pattern: $DB->real_escape_string(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      # A method or static call's result is not request data, except the database calls, which are
+      # also the sinks: a sanitizer that matches a sink hides it.
+      - patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $C::$M(...)
+          - pattern-not: $DB->Execute(...)
+          - pattern-not: $DB->ExecuteNoCache(...)
+          - pattern-not: $DB->query(...)
+          - pattern-not: $DB->exec(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB->Execute($Q, ...)
+              - pattern: $DB->ExecuteNoCache($Q, ...)
+              - pattern: $DB->query($Q, ...)
+              - pattern: $DB->exec($Q, ...)
+              - pattern: mysqli_query($LINK, $Q, ...)
+              - pattern: mysql_query($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: php-taint-code-execution
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: Request data is executed as PHP code or used as the name of the function to call (remote code execution).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($C)
+              - pattern: assert($C, ...)
+              - pattern: create_function($ARGS, $C)
+              - pattern: call_user_func($C, ...)
+              - pattern: call_user_func_array($C, ...)
+              - pattern: preg_replace($C, ...)
+              - pattern: $C(...)
+          - focus-metavariable: $C
+
+  - id: php-taint-command-injection
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: Request data reaches a shell command without being escaped (command injection).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: escapeshellarg(...)
+      - pattern: escapeshellcmd(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($C, ...)
+              - pattern: shell_exec($C)
+              - pattern: system($C, ...)
+              - pattern: passthru($C, ...)
+              - pattern: popen($C, ...)
+              - pattern: proc_open($C, ...)
+              - pattern: pcntl_exec($C, ...)
+          - focus-metavariable: $C
+
+  - id: php-taint-file-inclusion
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    message: Request data decides which file is included (local or remote file inclusion).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: basename(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include $P
+              - pattern: include_once $P
+              - pattern: require $P
+              - pattern: require_once $P
+          - focus-metavariable: $P
+
+  - id: php-taint-unserialize
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: Request data is unserialized, which allows PHP object injection.
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern: unserialize($D, ...)
+          - focus-metavariable: $D
+
+  - id: php-taint-file-path
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    message: Request data decides which file is read, written, moved or deleted (path traversal or arbitrary file access).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: basename(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_put_contents($P, ...)
+              - pattern: fopen($P, ...)
+              - pattern: file_get_contents($P, ...)
+              - pattern: readfile($P, ...)
+              - pattern: file($P, ...)
+              - pattern: unlink($P)
+              - pattern: rename($P, ...)
+              - pattern: rename($FROM, $P)
+              - pattern: copy($FROM, $P, ...)
+              - pattern: move_uploaded_file($FROM, $P)
+              - pattern: mkdir($P, ...)
+          - focus-metavariable: $P
+
+  - id: php-taint-output
+    languages: [php]
+    severity: INFO
+    mode: taint
+    message: Request data is printed into the page without being escaped (cross-site scripting).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: (bool) $X
+      # Keep only letters, digits, `_` and `-`: nothing left that can break out of SQL, a command, a
+      # page or a path. A wider class (dots, slashes, quotes, spaces) is not recognised.
+      - patterns:
+          - pattern: preg_replace($RE, "", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: '^["'']/\[\^(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9_]|\\w|\\d|\\-)+-?\]\+?/[a-z]*["'']$'
+      - pattern: $O->$M(...)
+      - pattern: $C::$M(...)
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: crc32(...)
+      - pattern: hash($ALGO, ...)
+      - pattern: htmlspecialchars(...)
+      - pattern: htmlentities(...)
+      - pattern: zen_output_string_protected(...)
+      - pattern: zen_output_string(...)
+      - pattern: zen_draw_input_field(...)
+      - pattern: zen_draw_hidden_field(...)
+      - pattern: zen_draw_form(...)
+      - pattern: zen_draw_textarea_field(...)
+      - pattern: zen_draw_pull_down_menu(...)
+      - pattern: zen_href_link(...)
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: json_encode(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: echo $O, ...;
+              - pattern: print $O
+              - pattern: printf($FMT, ..., $O, ...)
+              - pattern: die($O)
+              - pattern: exit($O)
+          - focus-metavariable: $O

@@ -5,6 +5,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Semgrep rules that follow request data through variables (`php-taint.yml`): SQL, code execution, shell commands, includes, `unserialize`, file paths and printed output. A cast, a hash, `escapeshellarg`, `basename`, `htmlspecialchars`, a "keep only letters and digits" `preg_replace`, `bindVars` and the Zen Cart helpers that escape (`zen_db_input`, `zen_draw_*`, `zen_href_link`, `zen_build_keyword_where_clause`) clean the value for the sinks they suit. The result of a method or static call is not treated as request data, so a database row or an API reply fetched with a request value in the query is not flagged.
+- Semgrep rules for PHP that has no everyday use (`php-malware.yml`): code run straight out of a decoder, a request value called as a function (the web-shell shape) and code fetched from another server.
+- Semgrep rules for JavaScript (`js-security.yml`), which no analyzer but ClamAV looked at before: a decoder into `eval`, `Function` or a timer, decoded markup written into the page, `eval` of a built string, a script added from another server, an obfuscator's string table, a card, security code or password field value passed to a call that sends it out, and page-address data written into the page.
+- Fixtures for every Semgrep rule in `tests/semgrep`, run by Semgrep's own test mode (`tests/Feature/SemgrepRulesTest.php` where the binary is installed, and a CI job), and a check that every rule file has one. A guide, "Write a Semgrep rule", covers the rule files, the fixtures and how to choose a severity.
+
+### Changed
+
+- Severity of the new Semgrep rules: code execution, command injection, `unserialize` and the malware shapes are `high`; SQL, file inclusion, file path and several JavaScript rules are `medium`; printed output and a script from another server are `low`. A finding at `high` keeps a release from being archived until it is accepted, which is too much weight for a result that cannot see a whitelist.
+- Known limits: assigning a cleaned value back into `$_POST[...]` does not clean it for later uses, a check made in an `if` is not understood, and a file Semgrep cannot parse is reported only as a coverage finding.
+
 ## [0.1.12] - 2026-12-08
 
 ### Added

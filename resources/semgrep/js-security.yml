@@ -1,0 +1,146 @@
+# JavaScript rules for plugin releases. Two kinds: shapes that hide or load code (decoder into eval,
+# a script added from another server, an obfuscator's string table), and a form value that looks like
+# a card or password heading to another call (the skimmer pattern). Fixtures live in tests/semgrep.
+rules:
+  - id: js-eval-decoded-payload
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Code is decoded and run in one step (eval or Function of atob, unescape or String.fromCharCode), the usual way a hidden payload is loaded.
+    metadata:
+      category: malware
+    pattern-either:
+      - pattern: eval(<... atob(...) ...>)
+      - pattern: eval(<... unescape(...) ...>)
+      - pattern: eval(<... String.fromCharCode(...) ...>)
+      - pattern: eval(<... decodeURIComponent(...) ...>)
+      - pattern: new Function(<... atob(...) ...>)
+      - pattern: new Function(<... unescape(...) ...>)
+      - pattern: Function(<... atob(...) ...>)
+      - pattern: setTimeout(<... atob(...) ...>, ...)
+      - pattern: setInterval(<... atob(...) ...>, ...)
+
+  - id: js-write-decoded-markup
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Markup or script is decoded and written into the page in one step, a common way to inject a hidden script or iframe.
+    metadata:
+      category: malware
+    pattern-either:
+      - pattern: document.write(<... atob(...) ...>)
+      - pattern: document.write(<... unescape(...) ...>)
+      - pattern: document.write(<... String.fromCharCode(...) ...>)
+      - pattern: document.writeln(<... atob(...) ...>)
+      - pattern: $E.innerHTML = <... atob(...) ...>
+
+  - id: js-eval-dynamic
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: eval() or new Function() runs a string built at run time. Check what the string can contain.
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(...)
+      - pattern-not: eval(<... atob(...) ...>)
+      - pattern-not: eval(<... unescape(...) ...>)
+      - pattern-not: eval(<... String.fromCharCode(...) ...>)
+      - pattern-not: eval(<... decodeURIComponent(...) ...>)
+      - pattern-not: new Function(<... atob(...) ...>)
+      - pattern-not: new Function(<... unescape(...) ...>)
+      - pattern-not: eval("...")
+      - pattern-not: eval('...')
+      - pattern-not: new Function("...")
+
+  - id: js-timer-string
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A timer is given a string to run as code, which behaves like eval().
+    metadata:
+      category: security
+    pattern-either:
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+      - pattern: setTimeout('...', ...)
+      - pattern: setInterval('...', ...)
+
+  - id: js-script-from-other-server
+    languages: [javascript, typescript]
+    severity: INFO
+    message: A script element is created and pointed at another server's address. Check that the host is one the plugin should trust.
+    metadata:
+      category: security
+    patterns:
+      - pattern-inside: |
+          $S = document.createElement("script");
+          ...
+      - pattern: $S.src = "$URL"
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '^(https?:)?//'
+
+  - id: js-obfuscator-string-table
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A string table with hexadecimal names (`_0x1a2b`), the signature of a JavaScript obfuscator. Plugin code has no need to hide itself.
+    metadata:
+      category: malware
+    pattern-regex: (var|let|const)\s+_0x[0-9a-f]{4,6}\s*=\s*\[
+
+  - id: js-card-field-sent-out
+    languages: [javascript, typescript]
+    severity: WARNING
+    mode: taint
+    message: The value of a field that looks like a card number, security code or password is passed to a call that sends it somewhere (form skimmer pattern).
+    metadata:
+      category: malware
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $J($SEL).val()
+              - pattern: document.querySelector($SEL).value
+              - pattern: document.getElementById($SEL).value
+              - pattern: document.getElementsByName($SEL)[...].value
+              - pattern: $FORM.elements[$SEL].value
+          - metavariable-regex:
+              metavariable: $SEL
+              regex: (?is).*(card|cc[_\-]?(num|number|cvv|exp)|cvv|cvc|csc|security[_\-]?code|expir|passw)
+    pattern-sinks:
+      - pattern: fetch(...)
+      - pattern: $J.ajax(...)
+      - pattern: $J.post(...)
+      - pattern: $J.get(...)
+      - pattern: navigator.sendBeacon(...)
+      - pattern: $X.send(...)
+      - pattern: new Image().src = ...
+
+  - id: js-location-data-into-page
+    languages: [javascript, typescript]
+    severity: WARNING
+    mode: taint
+    message: Part of the page address (hash, query string, referrer) is written into the page as markup or run as code (DOM cross-site scripting).
+    metadata:
+      category: security
+    pattern-sources:
+      - pattern: location.hash
+      - pattern: location.search
+      - pattern: document.URL
+      - pattern: document.documentURI
+      - pattern: document.referrer
+      - pattern: window.location.hash
+      - pattern: window.location.search
+      - pattern: window.name
+    pattern-sanitizers:
+      - pattern: encodeURIComponent(...)
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+    pattern-sinks:
+      - pattern: $E.innerHTML = ...
+      - pattern: $E.outerHTML = ...
+      - pattern: $E.insertAdjacentHTML($P, ...)
+      - pattern: document.write(...)
+      - pattern: document.writeln(...)
+      - pattern: $J(...).html(...)
+      - pattern: $J.globalEval(...)
+      - pattern: eval(...)
