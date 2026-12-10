@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-10
+
 ### Added
 
 - Semgrep rules that follow request data through variables (`php-taint.yml`): SQL, code execution, shell commands, includes, `unserialize`, file paths and printed output. A cast, a hash, `escapeshellarg`, `basename`, `htmlspecialchars`, a "keep only letters and digits" `preg_replace`, `bindVars` and the Zen Cart helpers that escape (`zen_db_input`, `zen_draw_*`, `zen_href_link`, `zen_build_keyword_where_clause`) clean the value for the sinks they suit. The result of a method or static call is not treated as request data, so a database row or an API reply fetched with a request value in the query is not flagged.
