@@ -15,13 +15,24 @@ jobs:
   lint:
     uses: filagora/filagora-shared/.github/workflows/lint.yml@workflows-v1
 
+  # The Semgrep rules have fixtures (tests/semgrep); this runs them with Semgrep's own test mode.
+  semgrep-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the rule fixtures
+        run: pipx run --spec semgrep==1.189.0 semgrep --test --metrics=off --disable-version-check --config resources/semgrep tests/semgrep
+
   leak-scan:
     uses: filagora/filagora-shared/.github/workflows/leak-scan.yml@workflows-v1
     secrets: inherit
 
   # A release is tagged only after the tests, lint and leak scan of this very push have passed.
   tag:
-    needs: [tests, lint, leak-scan]
+    needs: [tests, lint, leak-scan, semgrep-rules]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: write

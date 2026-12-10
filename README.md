@@ -64,7 +64,7 @@ what that means for the release:
 | --- | --- | --- |
 | `static_php` | nothing | `php -l` syntax errors, dangerous calls found with the tokenizer (so a word in a comment does not count), the backtick operator, obfuscated payloads, `preg_replace` with `/e`, PHAR archives, PHP handlers in `.htaccess`, PHP files that start like an image, files on your known-bad hash list |
 | `clamav` | `clamdscan` or `clamscan` | any signature match, always critical |
-| `semgrep` | `semgrep` | the rules in `resources/semgrep`, or your own (`ruleset_path`) |
+| `semgrep` | `semgrep` | the rules in `resources/semgrep` (PHP: request data reaching SQL, code, commands, includes, file paths, `unserialize` and output, followed through variables; code run out of a decoder, a request value called as a function, code fetched from another server. JavaScript: a decoder into `eval`, decoded markup written into the page, an obfuscator's string table, a card or password field value passed to a call that sends it out, and page-address data written into the page), or your own (`ruleset_path`) |
 
 Each is switched on or off in `config/filagora-plugins-security.php`; one that is off, or whose binary is missing, is
 recorded as skipped and never fails the scan. Add your own with `Analyzers::register()` and the `ReleaseAnalyzer`
