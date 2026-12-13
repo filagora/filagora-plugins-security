@@ -5,6 +5,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The release list can be sorted by the scanner version of the latest scan.
+
+### Changed
+
+- With `filagora-plugins` 0.6.5, the scan result, AI review, re-scan, quarantine and email actions are on a release's edit page instead of on its row in the list.
+
 ## [0.1.13] - 2026-12-10
 
 ### Added

@@ -125,10 +125,11 @@ Register `FilagoraPluginsSecurityPlugin::make()` on the Filament panel that has 
 plugin releases screen (through the plugins package's `ReleaseScreens`), for anyone the access checker allows
 `filagora.plugins.security`; everyone else sees none of it:
 
-- the latest scan's severity and scanner version as columns (a stale version is marked), and filters for both;
-- **Security scan** and **AI review** on each row, which open the latest result, findings and all;
-- **Re-scan**, **AI review** (when a model is connected), **Quarantine** and **Clear quarantine** (each asks for a
-  reason), and **Email latest scan to author**; and **Re-scan (security)** for several selected releases;
+- the latest scan's severity and scanner version as columns (a stale version is marked; the list can be sorted by
+  version), filters for both, and **Re-scan (security)** for several selected releases;
+- on a release's edit page, **Security scan** and **AI review**, which open the latest result, findings and all;
+- there too, **Re-scan**, **AI review** (when a model is connected), **Quarantine** and **Clear quarantine** (each
+  asks for a reason), and **Email latest scan to author**;
 - on the release's edit page, **Security scans**: every scan and review, newest first, to open, filter, and mark the
   findings of a standard scan reviewed.
 
