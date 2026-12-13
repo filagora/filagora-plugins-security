@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-13
+
 ### Added
 
 - The release list can be sorted by the scanner version of the latest scan.
