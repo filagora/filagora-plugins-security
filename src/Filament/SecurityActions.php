@@ -27,7 +27,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * The security actions on the release list. They show only to someone who may act on scans; each
+ * The security actions on a release's page, and the re-scan of several from the list. They show only to someone who may act on scans; each
  * hands the work to a service or a job, which checks the same thing again.
  */
 final class SecurityActions

@@ -53,6 +53,7 @@ final class ReleaseScreenParts
         return TextColumn::make('latestSecurityScan.scanner_version')
             ->label(__('filagora-plugins-security::screens.column.scan_version'))
             ->badge()
+            ->sortable()
             ->visible(fn (): bool => StaffAccess::allowed())
             ->placeholder(__('filagora-plugins-security::screens.column.not_scanned'))
             ->formatStateUsing(fn ($state): string => 'v'.$state)

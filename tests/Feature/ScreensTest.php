@@ -93,12 +93,14 @@ describe('the release list', function () {
         Livewire::test(ListPluginReleases::class)
             ->assertTableColumnHidden('latestSecurityScan.highest_severity')
             ->assertTableColumnHidden('latestSecurityScan.scanner_version')
-            ->assertTableActionHidden('securityScan', $release)
-            ->assertTableActionHidden('rescan', $release)
-            ->assertTableActionHidden('quarantine', $release)
             ->assertTableBulkActionHidden('rescanSecurity')
             ->assertTableFilterHidden('security_severity')
             ->assertTableFilterHidden('security_version');
+
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->assertActionHidden('securityScan')
+            ->assertActionHidden('rescan')
+            ->assertActionHidden('quarantine');
     });
 
     it('narrows the list by the severity of the latest scan, or to what was never scanned', function () {
@@ -141,6 +143,20 @@ describe('the release list', function () {
             ->assertCanSeeTableRecords([$never])
             ->assertCanNotSeeTableRecords([$old, $current]);
     });
+
+    it('sorts by the scanner version of the latest scan', function () {
+        dashboardUser();
+        $newer = releaseWith(slug: 'newer');
+        $newer->update(['latest_security_scan_id' => finishedScan($newer, version: 3)->id]);
+        $older = releaseWith(slug: 'older');
+        $older->update(['latest_security_scan_id' => finishedScan($older, version: 1)->id]);
+
+        Livewire::test(ListPluginReleases::class)
+            ->sortTable('latestSecurityScan.scanner_version')
+            ->assertCanSeeTableRecords([$older, $newer], inOrder: true)
+            ->sortTable('latestSecurityScan.scanner_version', 'desc')
+            ->assertCanSeeTableRecords([$newer, $older], inOrder: true);
+    });
 });
 
 describe('the latest scan', function () {
@@ -151,7 +167,7 @@ describe('the latest scan', function () {
         $scan->update(['analyzer_versions' => ['static_php' => ['version' => '1', 'status' => 'completed']]]);
         $release->update(['latest_security_scan_id' => $scan->id]);
 
-        $html = modalHtml(Livewire::test(ListPluginReleases::class)->mountTableAction('securityScan', $release));
+        $html = modalHtml(Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->mountAction('securityScan'));
 
         expect($html)->toContain('Uses eval()')->toContain('a.php:1')->toContain('static_php: v1 (completed)');
     });
@@ -160,7 +176,7 @@ describe('the latest scan', function () {
         dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)->assertTableActionHidden('securityScan', $release);
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->assertActionHidden('securityScan');
     });
 });
 
@@ -171,7 +187,7 @@ describe('the AI review', function () {
         $review = finishedScan($release, ScanSeverity::HIGH, [finding(ScanSeverity::HIGH) + ['snippet' => 'eval($x)', 'explanation' => 'Runs input.', 'suggestion' => 'Delete it.']]);
         $review->update(['kind' => ScanKind::LLM, 'analyzer_versions' => ['llm' => ['version' => 'test-model/v3-abc', 'status' => 'completed']]]);
 
-        $component = Livewire::test(ListPluginReleases::class)->assertTableActionVisible('aiReviewResult', $release)->mountTableAction('aiReviewResult', $release);
+        $component = Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->assertActionVisible('aiReviewResult')->mountAction('aiReviewResult');
 
         expect(modalHtml($component))->toContain('test-model/v3-abc')->toContain('Runs input.')->toContain('Delete it.');
     });
@@ -180,7 +196,7 @@ describe('the AI review', function () {
         dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)->assertTableActionHidden('aiReviewResult', $release);
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->assertActionHidden('aiReviewResult');
     });
 
     it('can be asked for when a model is connected, and queues a job for the person who asked', function () {
@@ -189,9 +205,9 @@ describe('the AI review', function () {
         $user = dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)
-            ->assertTableActionVisible('aiReview', $release)
-            ->callTableAction('aiReview', $release)
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->assertActionVisible('aiReview')
+            ->callAction('aiReview')
             ->assertNotified('AI review queued');
 
         Queue::assertPushed(LlmReviewJob::class, fn (LlmReviewJob $job) => $job->releaseId === $release->id && $job->requestedById === $user->id);
@@ -201,7 +217,7 @@ describe('the AI review', function () {
         dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)->assertTableActionHidden('aiReview', $release);
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->assertActionHidden('aiReview');
     });
 });
 
@@ -211,8 +227,8 @@ describe('re-scanning', function () {
         $user = dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)
-            ->callTableAction('rescan', $release)
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->callAction('rescan')
             ->assertNotified('Security scan queued');
 
         Queue::assertPushed(ScanReleaseJob::class, fn (ScanReleaseJob $job) => $job->releaseId === $release->id && $job->trigger === ScanTrigger::MANUAL && $job->triggeredById === $user->id);
@@ -238,8 +254,8 @@ describe('quarantine', function () {
         $user = dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)
-            ->callTableAction('quarantine', $release, ['note' => 'Calls home'])
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->callAction('quarantine', ['note' => 'Calls home'])
             ->assertNotified('Release quarantined');
 
         expect($release->refresh()->status)->toBe(PluginStatus::QUARANTINED)
@@ -250,9 +266,9 @@ describe('quarantine', function () {
         dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)
-            ->callTableAction('quarantine', $release, ['note' => ''])
-            ->assertHasTableActionErrors(['note' => 'required']);
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->callAction('quarantine', ['note' => ''])
+            ->assertHasActionErrors(['note' => 'required']);
 
         expect($release->refresh()->status)->toBe(PluginStatus::ACTIVE);
     });
@@ -265,13 +281,18 @@ describe('quarantine', function () {
         $archived = releaseWith(status: PluginStatus::ARCHIVED, slug: 'old');
         $rejected = releaseWith(status: PluginStatus::REJECTED_FINAL, slug: 'no');
 
-        Livewire::test(ListPluginReleases::class)
-            ->assertTableActionVisible('quarantine', $live)
-            ->assertTableActionHidden('clearQuarantine', $live)
-            ->assertTableActionHidden('quarantine', $held)
-            ->assertTableActionVisible('clearQuarantine', $held)
-            ->assertTableActionVisible('quarantine', $archived)
-            ->assertTableActionHidden('quarantine', $rejected);
+        Livewire::test(EditPluginRelease::class, ['record' => $live->getKey()])
+            ->assertActionVisible('quarantine')
+            ->assertActionHidden('clearQuarantine');
+        Livewire::test(EditPluginRelease::class, ['record' => $held->getKey()])
+            ->assertActionHidden('quarantine')
+            ->assertActionVisible('clearQuarantine');
+        Livewire::test(EditPluginRelease::class, ['record' => $archived->getKey()])
+            ->assertActionVisible('quarantine')
+            ->assertActionHidden('clearQuarantine');
+        Livewire::test(EditPluginRelease::class, ['record' => $rejected->getKey()])
+            ->assertActionHidden('quarantine')
+            ->assertActionHidden('clearQuarantine');
     });
 
     it('clears a quarantine with a resolution note', function () {
@@ -279,8 +300,8 @@ describe('quarantine', function () {
         $release = releaseWith();
         app(Quarantine::class)->quarantine($release, $user, 'x');
 
-        Livewire::test(ListPluginReleases::class)
-            ->callTableAction('clearQuarantine', $release->refresh(), ['note' => 'It is fine'])
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->callAction('clearQuarantine', ['note' => 'It is fine'])
             ->assertNotified('Quarantine cleared');
 
         expect($release->refresh()->status)->toBe(PluginStatus::ACTIVE)
@@ -290,10 +311,10 @@ describe('quarantine', function () {
     it('is hidden from a person who loses the key while the page is open', function () {
         $user = dashboardUser();
         $release = releaseWith();
-        $component = Livewire::test(ListPluginReleases::class);
+        $component = Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()]);
         app(GrantedKeys::class)->give($user, 'filagora.plugins.moderate');
 
-        $component->assertTableActionHidden('quarantine', $release);
+        $component->assertActionHidden('quarantine');
 
         expect($release->refresh()->status)->toBe(PluginStatus::ACTIVE);
     });
@@ -333,8 +354,8 @@ describe('emailing the author', function () {
         $release = releaseWith(owner: $owner);
         $release->update(['latest_security_scan_id' => finishedScan($release, ScanSeverity::LOW, [finding(ScanSeverity::LOW)], ScanTrigger::MANUAL)->id]);
 
-        Livewire::test(ListPluginReleases::class)
-            ->callTableAction('emailScanResultToAuthor', $release)
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])
+            ->callAction('emailScanResultToAuthor')
             ->assertNotified('Latest scan result emailed to the author');
 
         Notification::assertSentTo($owner, SecurityNotification::class, fn (SecurityNotification $n) => $n->kind === 'scan_complete');
@@ -344,7 +365,7 @@ describe('emailing the author', function () {
         dashboardUser();
         $release = releaseWith();
 
-        Livewire::test(ListPluginReleases::class)->assertTableActionHidden('emailScanResultToAuthor', $release);
+        Livewire::test(EditPluginRelease::class, ['record' => $release->getKey()])->assertActionHidden('emailScanResultToAuthor');
     });
 });
 
